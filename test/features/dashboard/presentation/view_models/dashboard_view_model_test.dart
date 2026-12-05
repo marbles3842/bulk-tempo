@@ -262,6 +262,97 @@ void main() {
     );
   });
 
+  group('DashboardViewModel thin and stale data (risk #4)', () {
+    // Per-test record
+    // - Behaviour asserted: thin/failed/partial data is ineligible/missing/
+    //   "Sync error", and the known gaps are explicitly pinned.
+    // - Regression caught: an ineligible path becoming a status; error
+    //   rendering "0"; reordering error vs eligibility; a gap week shown as 0.
+    // - Research source: research §3, §4 rows "<2 prior weeks", "Gap week",
+    //   "Zero-entry week", "Interrupted import", "Error vs 0"; open question 6.
+    // - Edge/boundary: 1 vs 2 prior weeks, window edge, stale latest week,
+    //   zero-entry week, 15-page cap, 429, failed refresh after success.
+    // - Anti-pattern avoided: happy-path-only fixtures; asserting only that a
+    //   state exists without the rendered value.
+
+    test(
+      'a gap week in the 12 calendar slots has averageWeightKg == null, not 0',
+      () async {
+        // Weigh-ins on 2026-09-21, 2026-10-05, 2026-10-12; nothing in the
+        // week of 2026-09-28.
+        fakeWeightRepository.seedEntries(testUser.id, [
+          createWeightEntry('2026-09-21', 79.8),
+          createWeightEntry('2026-10-05', 80.2),
+          createWeightEntry('2026-10-12', 80.4),
+        ]);
+        fakeWorkoutRepository.seedApiKey(testUser.id, validApiKey);
+        fakeWorkoutRepository.seedWorkouts(testUser.id, [createWorkout()]);
+        fakeGainTargetRepository.seedTarget(testUser.id, defaultTarget);
+
+        await container
+            .read(dashboardViewModelProvider.notifier)
+            .ensureInitialized();
+        await pumpEventQueue();
+
+        final slots = container
+            .read(dashboardViewModelProvider)
+            .overview
+            .calendarWeeks;
+        expect(slots, hasLength(12));
+        expect(slots.first.weekStartIso, equals('2026-07-27'));
+        expect(slots.last.weekStartIso, equals('2026-10-12'));
+
+        final gapSlot = slots.singleWhere(
+          (s) => s.weekStartIso == '2026-09-28',
+        );
+        expect(gapSlot.averageWeightKg, isNull);
+        expect(gapSlot.loggedWeightDaysCount, equals(0));
+        expect(gapSlot.paceKgPerWeek, isNull);
+
+        final recordedSlot = slots.singleWhere(
+          (s) => s.weekStartIso == '2026-10-05',
+        );
+        expect(recordedSlot.averageWeightKg, equals(80.2));
+      },
+    );
+
+    test('KNOWN GAP: stale KPI count after failed refresh — intended: the '
+        'workouts KPI is marked outdated when a refresh fails; current: the '
+        'VM keeps the earlier count with isWorkoutOutdated true, and the KPI '
+        'tile renders that count without a marker (see '
+        'dashboard_kpi_row_test.dart; research open question 6)', () async {
+      fakeWeightRepository.seedEntries(testUser.id, createEligibleWeights());
+      fakeWorkoutRepository.seedApiKey(testUser.id, validApiKey);
+      fakeWorkoutRepository.seedWorkouts(testUser.id, [
+        createWorkout(id: 'w1', localDateIso: '2026-10-12'),
+        createWorkout(id: 'w2', localDateIso: '2026-10-13'),
+        createWorkout(id: 'w3', localDateIso: '2026-10-14'),
+      ]);
+      fakeGainTargetRepository.seedTarget(testUser.id, defaultTarget);
+
+      final notifier = container.read(dashboardViewModelProvider.notifier);
+      await notifier.ensureInitialized();
+      await pumpEventQueue();
+
+      final loaded = container.read(dashboardViewModelProvider);
+      expect(loaded.workoutStatus, equals(DashboardCardStatus.loaded));
+      expect(loaded.overview.currentWeekWorkoutCount, equals(3));
+      expect(loaded.isWorkoutOutdated, isFalse);
+
+      fakeWorkoutRepository.getWorkoutsFailure = const NetworkFailure(
+        'Hevy offline',
+      );
+      await notifier.refreshAll();
+      await pumpEventQueue();
+
+      final stale = container.read(dashboardViewModelProvider);
+      expect(stale.workoutStatus, equals(DashboardCardStatus.loaded));
+      expect(stale.overview.currentWeekWorkoutCount, equals(3));
+      expect(stale.isWorkoutOutdated, isTrue);
+      expect(stale.workoutErrorMessage, equals('Hevy offline'));
+    });
+  });
+
   group('DashboardViewModel refreshAll & retryPaceAssessment coordination', () {
     test(
       'refreshAll refreshes weights, workouts, gain target, and pace assessment',

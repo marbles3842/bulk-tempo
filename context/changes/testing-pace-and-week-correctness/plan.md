@@ -393,27 +393,27 @@ Turn what shipped into the canonical "how do I add a test for X" guidance, and r
 
 #### Automated
 
-- [x] 3.1 Timezone tests pass
-- [x] 3.2 Same files pass under non-UTC machine timezones
-- [x] 3.3 Existing workout tests unchanged and green
-- [x] 3.4 Analyzer and format clean
+- [x] 3.1 Timezone tests pass — 9ce458b
+- [x] 3.2 Same files pass under non-UTC machine timezones — 9ce458b
+- [x] 3.3 Existing workout tests unchanged and green — 9ce458b
+- [x] 3.4 Analyzer and format clean — 9ce458b
 
 #### Manual
 
-- [x] 3.5 Reviewer confirms the toEntity diff is limited to the optional parameter and its default
+- [x] 3.5 Reviewer confirms the toEntity diff is limited to the optional parameter and its default — 9ce458b
 
 ### Phase 4: Thin and missing data (risk #4)
 
 #### Automated
 
-- [ ] 4.1 Thin-data tests pass
-- [ ] 4.2 Known gaps are named
-- [ ] 4.3 Full suite green
-- [ ] 4.4 Analyzer and format clean
+- [x] 4.1 Thin-data tests pass
+- [x] 4.2 Known gaps are named
+- [x] 4.3 Full suite green
+- [x] 4.4 Analyzer and format clean
 
 #### Manual
 
-- [ ] 4.5 Reviewer confirms each new widget test asserts rendered text, not only a status enum
+- [x] 4.5 Reviewer confirms each new widget test asserts rendered text, not only a status enum
 
 ### Phase 5: Cookbook and docs
 

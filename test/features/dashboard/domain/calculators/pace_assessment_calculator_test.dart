@@ -1331,5 +1331,198 @@ void main() {
         });
       }
     });
+
+    group('evaluateEligibility — thin data sufficiency edges (risk #4)', () {
+      // Per-test record
+      // - Behaviour asserted: thin/failed/partial data is ineligible/missing/
+      //   "Sync error", and the known gaps are explicitly pinned.
+      // - Regression caught: an ineligible path becoming a status; error
+      //   rendering "0"; reordering error vs eligibility; a gap week shown as 0.
+      // - Research source: research §3, §4 rows "<2 prior weeks", "Gap week",
+      //   "Zero-entry week", "Interrupted import", "Error vs 0"; open
+      //   question 6.
+      // - Edge/boundary: 1 vs 2 prior weeks, window edge, stale latest week,
+      //   zero-entry week, 15-page cap, 429, failed refresh after success.
+      // - Anti-pattern avoided: happy-path-only fixtures; asserting only that
+      //   a state exists without the rendered value.
+      //
+      // Audit of the existing 'ineligibility checks' group: 0 and 1 recorded
+      // weeks, an out-of-window week (07-20), a stale latest week (09-28) and
+      // a window with no workouts (empty list and 0-count week) are already
+      // pinned there, so they are not repeated here.
+      //
+      // Window (fixed clock): 2026-07-27 .. 2026-10-12 inclusive.
+
+      PaceAssessmentEligibilityResult evaluate(
+        List<WeeklyWeightSummaryEntity> weightSummaries,
+      ) {
+        // Workouts are not the subject under test; they only satisfy the
+        // workout eligibility checks.
+        return PaceAssessmentCalculator.evaluateEligibility(
+          weightSummaries: weightSummaries,
+          workoutSummaries: [
+            _createWorkoutSummary(weekStartIso: '2026-10-12', workoutCount: 2),
+          ],
+          isWorkoutConfigured: true,
+          gainTarget: defaultTarget,
+          localeCode: 'en',
+          now: refNow,
+        );
+      }
+
+      test(
+        'exactly 1 prior week (2026-10-05 + current) → insufficientWeightWeeks, recorded 2, prior 1',
+        () {
+          final result = evaluate(
+            _summariesFromRawEntries([
+              ..._rawSameWeight(_week1005Days, 80.00),
+              _rawEntry('2026-10-13', DateTime.utc(2026, 10, 13), 80.20),
+            ]),
+          );
+
+          expect(
+            result,
+            equals(
+              const PaceAssessmentIneligible(
+                PaceAssessmentIneligibilityReason.insufficientWeightWeeks,
+                recordedWeightWeeksCount: 2,
+                priorWeightWeeksCount: 1,
+              ),
+            ),
+          );
+        },
+      );
+
+      test(
+        '2 non-adjacent prior weeks (2026-09-07, 2026-09-21 + current) → eligible',
+        () {
+          // (80.40 − 79.80) / 3 weeks (09-21 → 10-12) = 0.60 / 3 = 0.20
+          //   → onTarget
+          final result = evaluate(
+            _summariesFromRawEntries([
+              _rawEntry('2026-09-07', DateTime.utc(2026, 9, 7), 79.40),
+              _rawEntry('2026-09-21', DateTime.utc(2026, 9, 21), 79.80),
+              _rawEntry('2026-10-13', DateTime.utc(2026, 10, 13), 80.40),
+            ]),
+          );
+
+          expect(result, isA<PaceAssessmentEligible>());
+          final input = (result as PaceAssessmentEligible).input;
+          expect(input.assessedWeek.weekStartIso, equals('2026-10-12'));
+          expect(
+            input.priorWeeks.map((w) => w.weekStartIso).toList(),
+            equals(['2026-09-07', '2026-09-21']),
+          );
+          expect(input.currentPaceKgPerWeek, equals(0.20));
+          expect(input.baselineStatus, equals(PaceAssessmentStatus.onTarget));
+        },
+      );
+
+      test(
+        'window edge: 2026-07-20 (outside) + 2026-07-27 + current → insufficientWeightWeeks, recorded 2, prior 1',
+        () {
+          final result = evaluate(
+            _summariesFromRawEntries([
+              _rawEntry('2026-07-20', DateTime.utc(2026, 7, 20), 79.00),
+              _rawEntry('2026-07-27', DateTime.utc(2026, 7, 27), 79.10),
+              _rawEntry('2026-10-13', DateTime.utc(2026, 10, 13), 80.00),
+            ]),
+          );
+
+          expect(
+            result,
+            equals(
+              const PaceAssessmentIneligible(
+                PaceAssessmentIneligibilityReason.insufficientWeightWeeks,
+                recordedWeightWeeksCount: 2,
+                priorWeightWeeksCount: 1,
+              ),
+            ),
+          );
+        },
+      );
+
+      test(
+        'window edge: 2026-07-27 (first window week, inclusive) + 2026-08-03 + current → eligible',
+        () {
+          // (80.00 − 79.00) / 10 weeks (08-03 → 10-12) = 0.10 → tooSlow
+          final result = evaluate(
+            _summariesFromRawEntries([
+              _rawEntry('2026-07-27', DateTime.utc(2026, 7, 27), 78.90),
+              _rawEntry('2026-08-03', DateTime.utc(2026, 8, 3), 79.00),
+              _rawEntry('2026-10-13', DateTime.utc(2026, 10, 13), 80.00),
+            ]),
+          );
+
+          expect(result, isA<PaceAssessmentEligible>());
+          final input = (result as PaceAssessmentEligible).input;
+          expect(
+            input.priorWeeks.map((w) => w.weekStartIso).toList(),
+            equals(['2026-07-27', '2026-08-03']),
+          );
+          expect(input.currentPaceKgPerWeek, equals(0.10));
+          expect(input.baselineStatus, equals(PaceAssessmentStatus.tooSlow));
+        },
+      );
+
+      test('zero-entry week summary is ignored by the week counts', () {
+        // Built directly (not via groupEntriesByIsoWeek): grouping never
+        // emits a week with no entries, but the calculator filters
+        // `loggedDaysCount <= 0` defensively and this pins that filter.
+        final zeroEntryWeek = WeeklyWeightSummaryEntity(
+          weekStartIso: '2026-09-28',
+          weekStartMonday: DateTime.utc(2026, 9, 28),
+          weekEndSunday: DateTime.utc(2026, 10, 4),
+          averageWeightKg: 0.0,
+          entries: const [],
+        );
+
+        final result = evaluate([
+          zeroEntryWeek,
+          ..._summariesFromRawEntries([
+            ..._rawSameWeight(_week1005Days, 80.00),
+            _rawEntry('2026-10-13', DateTime.utc(2026, 10, 13), 80.20),
+          ]),
+        ]);
+
+        // Counting the empty week would give recorded 3 / prior 2 → eligible.
+        expect(
+          result,
+          equals(
+            const PaceAssessmentIneligible(
+              PaceAssessmentIneligibilityReason.insufficientWeightWeeks,
+              recordedWeightWeeksCount: 2,
+              priorWeightWeeksCount: 1,
+            ),
+          ),
+        );
+      });
+
+      test('KNOWN GAP: gap-interpolated pace is presented as confident — '
+          'intended: a pace spanning a missing week (2026-10-05) is flagged '
+          'as interpolated; current: plain pace with no gap flag (research '
+          '§3 "Gap weeks")', () {
+        // priors 2026-09-21 = 79.80, 2026-09-28 = 80.00, nothing on 10-05.
+        // (80.60 − 80.00) / 2 weeks = 0.30 > 0.25 → tooFast
+        final result = evaluate(
+          _summariesFromRawEntries([
+            ..._gapPriors(),
+            _rawEntry('2026-10-13', DateTime.utc(2026, 10, 13), 80.60),
+          ]),
+        );
+
+        expect(result, isA<PaceAssessmentEligible>());
+        final input = (result as PaceAssessmentEligible).input;
+        expect(input.currentPaceKgPerWeek, equals(0.30));
+        expect(input.assessedWeek.paceKgPerWeek, equals(0.30));
+        expect(input.baselineStatus, equals(PaceAssessmentStatus.tooFast));
+        // The missing week is simply absent: no placeholder week and no
+        // interpolation/gap field exists on the input entity.
+        expect(
+          input.priorWeeks.map((w) => w.weekStartIso).toList(),
+          equals(['2026-09-21', '2026-09-28']),
+        );
+      });
+    });
   });
 }

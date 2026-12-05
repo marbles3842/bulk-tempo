@@ -189,5 +189,44 @@ void main() {
         );
       },
     );
+
+    test(
+      'throws a generic ServerException (statusCode 429, no retry) when a page is rate-limited',
+      () async {
+        // Per-test record
+        // - Behaviour asserted: thin/failed/partial data is ineligible/
+        //   missing/"Sync error", and the known gaps are explicitly pinned.
+        // - Regression caught: an ineligible path becoming a status; error
+        //   rendering "0"; reordering error vs eligibility; a gap week shown
+        //   as 0.
+        // - Research source: research §3, §4 rows "<2 prior weeks", "Gap
+        //   week", "Zero-entry week", "Interrupted import", "Error vs 0";
+        //   open question 6.
+        // - Edge/boundary: 1 vs 2 prior weeks, window edge, stale latest
+        //   week, zero-entry week, 15-page cap, 429, failed refresh after
+        //   success.
+        // - Anti-pattern avoided: happy-path-only fixtures; asserting only
+        //   that a state exists without the rendered value.
+        when(
+          () => mockHttpClient.get(any(), headers: any(named: 'headers')),
+        ).thenAnswer((_) async => http.Response('Too Many Requests', 429));
+
+        await expectLater(
+          () => dataSource.fetchWorkoutsPage(apiKey: validKey, page: 3),
+          throwsA(
+            isA<ServerException>()
+                .having((e) => e.statusCode, 'statusCode', 429)
+                .having(
+                  (e) => e.message,
+                  'message',
+                  'Failed to fetch workouts page 3 (HTTP 429)',
+                ),
+          ),
+        );
+        verify(
+          () => mockHttpClient.get(any(), headers: any(named: 'headers')),
+        ).called(1);
+      },
+    );
   });
 }
