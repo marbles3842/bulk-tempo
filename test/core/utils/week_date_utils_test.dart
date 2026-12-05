@@ -128,6 +128,54 @@ void main() {
       expect(WeekDateUtils.startOfIsoWeekUtc(jan3), equals(expectedMonday));
       expect(WeekDateUtils.endOfIsoWeekUtc(jan3), equals(expectedSunday));
     });
+
+    group('near-midnight and ISO week 53 boundaries (risk #3)', () {
+      // Per-test record
+      // - Behaviour asserted: which ISO week a near-midnight entry belongs to;
+      //   the Monday comes from the calendar fields the caller passes in.
+      // - Regression caught: someone switching to toUtc() grouping, dropping
+      //   toLocal(), or computing the week from the instant.
+      // - Research source: research §2 (predicted outcomes table,
+      //   testability options), open question 5.
+      // - Edge/boundary: Sun 23:30 / Mon 00:30, ISO week 53 → year boundary.
+      // - Anti-pattern avoided: tests passing only in the CI TZ; noon
+      //   timestamps that never hit a boundary.
+      test('Sun 2027-01-03 stays in ISO week 53 starting 2026-12-28', () {
+        expect(
+          WeekDateUtils.startOfIsoWeekUtc(DateTime.utc(2027, 1, 3)),
+          equals(DateTime.utc(2026, 12, 28)),
+        );
+      });
+
+      test('Mon 2027-01-04 exits week 53 into week starting 2027-01-04', () {
+        expect(
+          WeekDateUtils.startOfIsoWeekUtc(DateTime.utc(2027, 1, 4)),
+          equals(DateTime.utc(2027, 1, 4)),
+        );
+      });
+
+      test('UTC Sun 23:30 ignores time of day → 2026-10-05', () {
+        expect(
+          WeekDateUtils.startOfIsoWeekUtc(DateTime.utc(2026, 10, 11, 23, 30)),
+          equals(DateTime.utc(2026, 10, 5)),
+        );
+      });
+
+      test(
+        'local DateTime Sun 23:30 uses its calendar fields as-is in any machine TZ → 2026-10-05',
+        () {
+          // A local DateTime built from fields keeps those fields regardless
+          // of the process timezone; the util must not convert it to UTC
+          // (which would move it to Monday under any UTC− offset).
+          final localSunday = DateTime(2026, 10, 11, 23, 30);
+          expect(localSunday.isUtc, isFalse);
+          expect(
+            WeekDateUtils.startOfIsoWeekUtc(localSunday),
+            equals(DateTime.utc(2026, 10, 5)),
+          );
+        },
+      );
+    });
   });
 
   group('WeekDateUtils formatting', () {

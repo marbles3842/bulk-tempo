@@ -386,21 +386,21 @@ Turn what shipped into the canonical "how do I add a test for X" guidance, and r
 
 #### Automated
 
-- [x] 2.1 Resolver table passes
-- [x] 2.2 Every non-adjacent row is named as a known gap
+- [x] 2.1 Resolver table passes — ea14e53
+- [x] 2.2 Every non-adjacent row is named as a known gap — ea14e53
 
 ### Phase 3: ISO-week and timezone assignment (risk #3)
 
 #### Automated
 
-- [ ] 3.1 Timezone tests pass
-- [ ] 3.2 Same files pass under non-UTC machine timezones
-- [ ] 3.3 Existing workout tests unchanged and green
-- [ ] 3.4 Analyzer and format clean
+- [x] 3.1 Timezone tests pass
+- [x] 3.2 Same files pass under non-UTC machine timezones
+- [x] 3.3 Existing workout tests unchanged and green
+- [x] 3.4 Analyzer and format clean
 
 #### Manual
 
-- [ ] 3.5 Reviewer confirms the toEntity diff is limited to the optional parameter and its default
+- [x] 3.5 Reviewer confirms the toEntity diff is limited to the optional parameter and its default
 
 ### Phase 4: Thin and missing data (risk #4)
 

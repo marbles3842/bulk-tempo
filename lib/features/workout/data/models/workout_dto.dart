@@ -198,10 +198,16 @@ abstract class WorkoutDto with _$WorkoutDto {
 
   /// Maps this DTO to a [WorkoutEntity], deriving [WorkoutEntity.localDate]
   /// and [WorkoutEntity.localDateIso] from `DateTime.parse(startTime).toLocal()`.
-  WorkoutEntity toEntity() {
+  ///
+  /// [toLocalTime] is a test seam: it replaces the instant→local conversion
+  /// (default `(i) => i.toLocal()`, the process timezone) so tests can pin a
+  /// fixed offset. Only [WorkoutEntity.localDate] / [WorkoutEntity.localDateIso]
+  /// use it; [WorkoutEntity.startTime] / [WorkoutEntity.endTime] keep the
+  /// parsed instants. Production callers should not pass it.
+  WorkoutEntity toEntity({DateTime Function(DateTime instant)? toLocalTime}) {
     final parsedStartTime = DateTime.parse(startTime);
     final parsedEndTime = DateTime.parse(endTime);
-    final localStart = parsedStartTime.toLocal();
+    final localStart = (toLocalTime ?? _deviceLocalTime)(parsedStartTime);
     final localDate = DateTime.utc(
       localStart.year,
       localStart.month,
@@ -220,6 +226,8 @@ abstract class WorkoutDto with _$WorkoutDto {
       exercises: List.unmodifiable(exercises.map((e) => e.toEntity()).toList()),
     );
   }
+
+  static DateTime _deviceLocalTime(DateTime instant) => instant.toLocal();
 }
 
 /// Data Transfer Object for a paginated `/v1/workouts` response from Hevy.

@@ -5,6 +5,7 @@ import 'package:bulk_tempo/features/dashboard/domain/models/weekly_progress_over
 import 'package:bulk_tempo/features/gain_target/domain/models/gain_target_entity.dart';
 import 'package:bulk_tempo/features/weight/domain/models/weekly_weight_summary_entity.dart';
 import 'package:bulk_tempo/features/weight/domain/models/weight_entry_entity.dart';
+import 'package:bulk_tempo/features/workout/data/models/workout_dto.dart';
 import 'package:bulk_tempo/features/workout/domain/models/weekly_workout_summary_entity.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -95,6 +96,28 @@ List<WeightEntryEntity> _raw1005At8000() => [
   _rawEntry('2026-10-10', DateTime.utc(2026, 10, 10), 80.00),
   _rawEntry('2026-10-11', DateTime.utc(2026, 10, 11), 80.00),
 ];
+
+// Fixed-offset instant→local converters for the WorkoutDto seam: the result
+// is a UTC DateTime carrying the wall-clock fields at that offset, so the
+// ISO-week group never depends on the machine timezone.
+DateTime _plus2(DateTime instant) =>
+    instant.toUtc().add(const Duration(hours: 2));
+DateTime _minus5(DateTime instant) =>
+    instant.toUtc().subtract(const Duration(hours: 5));
+
+WeeklyWorkoutSummaryEntity _rawWorkoutWeek(
+  String startTime,
+  DateTime Function(DateTime) toLocalTime,
+) {
+  final entity = WorkoutDto.fromJson(<String, dynamic>{
+    'id': 'w-$startTime',
+    'title': 'Session',
+    'start_time': startTime,
+    'end_time': startTime,
+    'exercises': const <Object?>[],
+  }).toEntity(toLocalTime: toLocalTime);
+  return WeeklyWorkoutSummaryEntity.groupWorkoutsByIsoWeek([entity]).single;
+}
 
 void main() {
   group('WeeklyProgressCalculator', () {
@@ -542,6 +565,154 @@ void main() {
           ..._raw0928(80.00),
           _rawEntry('2026-10-13', DateTime.utc(2026, 10, 13), 80.29),
         ], 0.15);
+      });
+    });
+    group('weight and workout ISO-week agreement near midnight (risk #3)', () {
+      // Per-test record
+      // - Behaviour asserted: which ISO week a near-midnight entry belongs to
+      //   under both offsets on both paths (weight by stored local date,
+      //   workout by DTO localDate), and that both land in the same slot.
+      // - Regression caught: someone switching to toUtc() grouping, dropping
+      //   toLocal(), or computing the week from the instant.
+      // - Research source: research §2 (predicted outcomes table,
+      //   testability options), open question 5.
+      // - Edge/boundary: Sun 23:30 / Mon 00:30, ±offsets, ISO week 53 → year
+      //   boundary, device TZ change.
+      // - Anti-pattern avoided: tests passing only in the CI TZ; noon
+      //   timestamps that never hit a boundary.
+
+      // Week-53 rows use now = Wed 2027-01-06 12:00Z (current week 2027-01-04,
+      // previous 2026-12-28) so both Mondays sit inside the 12-week window.
+      final week53Now = DateTime.utc(2027, 1, 6, 12);
+
+      final rows =
+          <
+            ({
+              String label,
+              String startTime,
+              DateTime Function(DateTime) toLocal,
+              String dateIso,
+              DateTime date,
+              String weekStartIso,
+              DateTime now,
+            })
+          >[
+            (
+              label: 'Sun 2026-10-11 23:30 at +2',
+              startTime: '2026-10-11T21:30:00Z',
+              toLocal: _plus2,
+              dateIso: '2026-10-11',
+              date: DateTime.utc(2026, 10, 11),
+              weekStartIso: '2026-10-05',
+              now: refNow,
+            ),
+            (
+              label: 'Mon 2026-10-12 00:30 at +2',
+              startTime: '2026-10-11T22:30:00Z',
+              toLocal: _plus2,
+              dateIso: '2026-10-12',
+              date: DateTime.utc(2026, 10, 12),
+              weekStartIso: '2026-10-12',
+              now: refNow,
+            ),
+            (
+              label: 'Sun 2026-10-11 23:30 at -5',
+              startTime: '2026-10-12T04:30:00Z',
+              toLocal: _minus5,
+              dateIso: '2026-10-11',
+              date: DateTime.utc(2026, 10, 11),
+              weekStartIso: '2026-10-05',
+              now: refNow,
+            ),
+            (
+              label: 'Mon 2026-10-12 00:30 at -5',
+              startTime: '2026-10-12T05:30:00Z',
+              toLocal: _minus5,
+              dateIso: '2026-10-12',
+              date: DateTime.utc(2026, 10, 12),
+              weekStartIso: '2026-10-12',
+              now: refNow,
+            ),
+            (
+              label: 'Sun 2027-01-03 23:30 (ISO week 53) at -5',
+              startTime: '2027-01-04T04:30:00Z',
+              toLocal: _minus5,
+              dateIso: '2027-01-03',
+              date: DateTime.utc(2027, 1, 3),
+              weekStartIso: '2026-12-28',
+              now: week53Now,
+            ),
+            (
+              label: 'Mon 2027-01-04 00:30 at +2',
+              startTime: '2027-01-03T22:30:00Z',
+              toLocal: _plus2,
+              dateIso: '2027-01-04',
+              date: DateTime.utc(2027, 1, 4),
+              weekStartIso: '2027-01-04',
+              now: week53Now,
+            ),
+          ];
+
+      for (final row in rows) {
+        test('${row.label} → both paths in week ${row.weekStartIso}', () {
+          final overview = WeeklyProgressCalculator.calculate(
+            allWeightSummaries: WeeklyWeightSummaryEntity.groupEntriesByIsoWeek(
+              [_rawEntry(row.dateIso, row.date, 80.00)],
+            ),
+            workoutSummaries: [_rawWorkoutWeek(row.startTime, row.toLocal)],
+            now: row.now,
+          );
+
+          final weightSlots = overview.calendarWeeks
+              .where((s) => s.averageWeightKg != null)
+              .toList();
+          final workoutSlots = overview.calendarWeeks
+              .where((s) => s.workoutCount > 0)
+              .toList();
+
+          expect(weightSlots, hasLength(1));
+          expect(weightSlots.single.weekStartIso, equals(row.weekStartIso));
+          expect(weightSlots.single.averageWeightKg, equals(80.00));
+          expect(workoutSlots, hasLength(1));
+          expect(workoutSlots.single.weekStartIso, equals(row.weekStartIso));
+          expect(workoutSlots.single.workoutCount, equals(1));
+        });
+      }
+
+      test('documents divergence after device timezone change', () {
+        // Accepted behaviour (research §2 divergence case (a)): the weight
+        // date is stored as a calendar date and stays frozen; the workout
+        // localDate is re-derived from the Hevy instant on every fetch.
+        // Weight logged Mon 2026-10-12 00:30 at +2 → stored 2026-10-12.
+        final weights = WeeklyWeightSummaryEntity.groupEntriesByIsoWeek([
+          _rawEntry('2026-10-12', DateTime.utc(2026, 10, 12), 80.00),
+        ]);
+        // Same session in Hevy: 2026-10-11T22:30:00Z.
+        const hevyInstant = '2026-10-11T22:30:00Z';
+
+        // Before the move (+2): both in week 2026-10-12.
+        final before = WeeklyProgressCalculator.calculate(
+          allWeightSummaries: weights,
+          workoutSummaries: [_rawWorkoutWeek(hevyInstant, _plus2)],
+          now: refNow,
+        );
+        expect(before.calendarWeeks[11].weekStartIso, equals('2026-10-12'));
+        expect(before.calendarWeeks[11].averageWeightKg, equals(80.00));
+        expect(before.calendarWeeks[11].workoutCount, equals(1));
+
+        // After the device moves to -5: 22:30Z → Sun 2026-10-11 17:30 local,
+        // so the workout moves to week 2026-10-05 while the weight stays.
+        final after = WeeklyProgressCalculator.calculate(
+          allWeightSummaries: weights,
+          workoutSummaries: [_rawWorkoutWeek(hevyInstant, _minus5)],
+          now: refNow,
+        );
+        expect(after.calendarWeeks[10].weekStartIso, equals('2026-10-05'));
+        expect(after.calendarWeeks[10].averageWeightKg, isNull);
+        expect(after.calendarWeeks[10].workoutCount, equals(1));
+        expect(after.calendarWeeks[11].weekStartIso, equals('2026-10-12'));
+        expect(after.calendarWeeks[11].averageWeightKg, equals(80.00));
+        expect(after.calendarWeeks[11].workoutCount, equals(0));
       });
     });
   });
