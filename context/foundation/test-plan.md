@@ -72,7 +72,7 @@ orchestrator updates Status as artifacts appear on disk.
 
 | # | Phase name | Goal (one line) | Risks covered | Test types | Status | Change folder |
 |---|------------|-----------------|---------------|------------|--------|---------------|
-| 1 | Pace and week correctness | Prove status and weekly averages hold on edge cases against independent hand-computed examples | #1, #3, #4 | unit + view-model | researched | testing-pace-and-week-correctness |
+| 1 | Pace and week correctness | Prove status and weekly averages hold on edge cases against independent hand-computed examples | #1, #3, #4 | unit + view-model | complete | testing-pace-and-week-correctness |
 | 2 | Account isolation | Prove no data crosses accounts, in app state and in backend rules | #2, #5 | provider-container + rules emulator | not started | — |
 | 3 | Data-change propagation | Prove edits and deletes reach the dashboard and stored assessment | #6 | provider-container integration | not started | — |
 | 4 | Quality gates wiring | Lock rules tests into CI and add a local post-edit hook for calculator tests | cross-cutting | gates + post-edit hook | not started | — |
