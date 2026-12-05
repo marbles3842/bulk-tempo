@@ -112,6 +112,13 @@ void main() {
     });
   }
 
+  /// Same body as [buildValidAiJson] but without a `status` key, so tests can
+  /// omit it or set a non-string value.
+  Map<String, Object?> buildAiMapWithoutStatus() {
+    final map = jsonDecode(buildValidAiJson()) as Map<String, Object?>;
+    return map..remove('status');
+  }
+
   setUpAll(() {
     registerFallbackValue(PaceAssessmentAiDataSourceImpl.buildResponseSchema());
   });
@@ -221,6 +228,65 @@ void main() {
 
         expect(dto.status, 'tooSlow');
         expect(dto.baselineStatus, 'tooSlow');
+      },
+    );
+
+    test(
+      'hybrid guardrail accepts AI status with surrounding whitespace after trimming',
+      () async {
+        when(
+          () => mockGenerator.generateJson(
+            prompt: any(named: 'prompt'),
+            responseSchema: any(named: 'responseSchema'),
+            systemInstruction: any(named: 'systemInstruction'),
+          ),
+        ).thenAnswer((_) async => buildValidAiJson(status: ' tooFast '));
+
+        final input = buildInput(baselineStatus: PaceAssessmentStatus.onTarget);
+        final dto = await dataSource.generateAssessment(input: input, now: now);
+
+        expect(dto.status, 'tooFast');
+        expect(dto.baselineStatus, 'onTarget');
+      },
+    );
+
+    test(
+      'hybrid guardrail falls back to input.baselineStatus when AI status is not a string',
+      () async {
+        when(
+          () => mockGenerator.generateJson(
+            prompt: any(named: 'prompt'),
+            responseSchema: any(named: 'responseSchema'),
+            systemInstruction: any(named: 'systemInstruction'),
+          ),
+        ).thenAnswer(
+          (_) async => jsonEncode(buildAiMapWithoutStatus()..['status'] = 42),
+        );
+
+        final input = buildInput(baselineStatus: PaceAssessmentStatus.tooSlow);
+        final dto = await dataSource.generateAssessment(input: input, now: now);
+
+        expect(dto.status, 'tooSlow');
+        expect(dto.baselineStatus, 'tooSlow');
+      },
+    );
+
+    test(
+      'hybrid guardrail falls back to input.baselineStatus when AI status key is missing',
+      () async {
+        when(
+          () => mockGenerator.generateJson(
+            prompt: any(named: 'prompt'),
+            responseSchema: any(named: 'responseSchema'),
+            systemInstruction: any(named: 'systemInstruction'),
+          ),
+        ).thenAnswer((_) async => jsonEncode(buildAiMapWithoutStatus()));
+
+        final input = buildInput(baselineStatus: PaceAssessmentStatus.stagnant);
+        final dto = await dataSource.generateAssessment(input: input, now: now);
+
+        expect(dto.status, 'stagnant');
+        expect(dto.baselineStatus, 'stagnant');
       },
     );
 
@@ -337,5 +403,85 @@ void main() {
         );
       },
     );
+  });
+
+  // Behaviour asserted: the exact set of statuses a user can see for each
+  // baseline when the AI label differs from it.
+  // Regression caught: resolver silently trusting malformed labels; once the
+  // follow-up guardrail lands, the KNOWN GAP rows fail and must be flipped.
+  // Research source: research §1 "AI override", Summary bullet 2, open
+  // question 2.
+  // Edge/boundary: whitespace, non-string, missing key (see the guardrail
+  // tests above), maximum distance (stagnant <-> tooFast).
+  // Anti-pattern avoided: assuming the deterministic baseline is the status
+  // users see.
+  group('generateAssessment — AI status vs baseline resolver table (risk #1)', () {
+    // Scale order: stagnant(0) -> tooSlow(1) -> onTarget(2) -> tooFast(3).
+    // Each row: (baseline, AI label, expected dto.status).
+    const sameOrAdjacentRows = <(PaceAssessmentStatus, String, String)>[
+      // distance 0
+      (PaceAssessmentStatus.stagnant, 'stagnant', 'stagnant'),
+      (PaceAssessmentStatus.tooSlow, 'tooSlow', 'tooSlow'),
+      (PaceAssessmentStatus.onTarget, 'onTarget', 'onTarget'),
+      (PaceAssessmentStatus.tooFast, 'tooFast', 'tooFast'),
+      // distance 1
+      (PaceAssessmentStatus.stagnant, 'tooSlow', 'tooSlow'),
+      (PaceAssessmentStatus.tooSlow, 'stagnant', 'stagnant'),
+      (PaceAssessmentStatus.tooSlow, 'onTarget', 'onTarget'),
+      (PaceAssessmentStatus.onTarget, 'tooSlow', 'tooSlow'),
+      (PaceAssessmentStatus.onTarget, 'tooFast', 'tooFast'),
+      (PaceAssessmentStatus.tooFast, 'onTarget', 'onTarget'),
+    ];
+
+    // Intended: a label >= 2 steps from the baseline is rejected (baseline
+    // shown). Current: the AI label is shown (guardrail is prompt-only).
+    const nonAdjacentRows = <(PaceAssessmentStatus, String, String)>[
+      // distance 2
+      (PaceAssessmentStatus.stagnant, 'onTarget', 'onTarget'),
+      (PaceAssessmentStatus.onTarget, 'stagnant', 'stagnant'),
+      (PaceAssessmentStatus.tooSlow, 'tooFast', 'tooFast'),
+      (PaceAssessmentStatus.tooFast, 'tooSlow', 'tooSlow'),
+      // distance 3 (maximum)
+      (PaceAssessmentStatus.stagnant, 'tooFast', 'tooFast'),
+      (PaceAssessmentStatus.tooFast, 'stagnant', 'stagnant'),
+    ];
+
+    Future<void> expectResolved(
+      PaceAssessmentStatus baseline,
+      String aiLabel,
+      String expectedStatus,
+      String expectedBaseline,
+    ) async {
+      when(
+        () => mockGenerator.generateJson(
+          prompt: any(named: 'prompt'),
+          responseSchema: any(named: 'responseSchema'),
+          systemInstruction: any(named: 'systemInstruction'),
+        ),
+      ).thenAnswer((_) async => buildValidAiJson(status: aiLabel));
+
+      final dto = await dataSource.generateAssessment(
+        input: buildInput(baselineStatus: baseline),
+        now: now,
+      );
+
+      expect(dto.status, expectedStatus);
+      expect(dto.baselineStatus, expectedBaseline);
+    }
+
+    for (final (baseline, aiLabel, expected) in sameOrAdjacentRows) {
+      test(
+        'same/adjacent AI label is accepted: baseline ${baseline.name} + AI $aiLabel -> $expected',
+        () => expectResolved(baseline, aiLabel, expected, baseline.name),
+      );
+    }
+
+    for (final (baseline, aiLabel, expected) in nonAdjacentRows) {
+      test(
+        'KNOWN GAP: non-adjacent AI label replaces baseline (guardrail is prompt-only) — '
+        'intended: baseline ${baseline.name} shown; current: AI $aiLabel -> $expected',
+        () => expectResolved(baseline, aiLabel, expected, baseline.name),
+      );
+    }
   });
 }

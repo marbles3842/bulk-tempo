@@ -439,6 +439,61 @@ void main() {
     );
   });
 
+  group('Thin and failed data ordering (risk #4)', () {
+    // Per-test record
+    // - Behaviour asserted: thin/failed/partial data is ineligible/missing/
+    //   "Sync error", and the known gaps are explicitly pinned.
+    // - Regression caught: an ineligible path becoming a status; error
+    //   rendering "0"; reordering error vs eligibility; a gap week shown as 0.
+    // - Research source: research §3, §4 rows "<2 prior weeks", "Gap week",
+    //   "Zero-entry week", "Interrupted import", "Error vs 0"; open question 6.
+    // - Edge/boundary: 1 vs 2 prior weeks, window edge, stale latest week,
+    //   zero-entry week, 15-page cap, 429, failed refresh after success.
+    // - Anti-pattern avoided: happy-path-only fixtures; asserting only that a
+    //   state exists without the rendered value.
+    //
+    // Audit: "workouts Loaded but empty → ineligible/noWorkoutsInWindow" is
+    // already pinned in 'Ineligibility states' above and is not repeated.
+
+    test(
+      'upstream workout error with insufficient weights → error, not ineligible (error check runs first)',
+      () async {
+        // Weights alone would be insufficientWeightWeeks (recorded 2, prior 1).
+        fakeWeightRepository.seedEntries(testUser.id, [
+          createWeightEntry('2026-10-05', 80.2),
+          createWeightEntry('2026-10-12', 80.4),
+        ]);
+        fakeWorkoutRepository.seedApiKey(testUser.id, validApiKey);
+        fakeWorkoutRepository.getWorkoutsFailure = const NetworkFailure(
+          'Hevy connection failed',
+        );
+        fakeGainTargetRepository.seedTarget(testUser.id, defaultTarget);
+
+        await Future.wait([
+          container.read(weightHistoryViewModelProvider.notifier).loadEntries(),
+          container
+              .read(workoutProgressViewModelProvider.notifier)
+              .loadWorkouts(now: refNow),
+          container.read(gainTargetViewModelProvider.notifier).loadTarget(),
+        ]);
+        await pumpEventQueue();
+
+        final state = container.read(paceAssessmentViewModelProvider);
+        expect(state.status, equals(PaceAssessmentViewStatus.error));
+        expect(state.errorMessage, equals('Hevy connection failed'));
+        expect(state.ineligibilityReason, isNull);
+        expect(state.assessment, isNull);
+        verifyNever(
+          () => mockPaceAssessmentRepository.getOrGenerateAssessment(
+            userId: any(named: 'userId'),
+            input: any(named: 'input'),
+            forceRefresh: any(named: 'forceRefresh'),
+          ),
+        );
+      },
+    );
+  });
+
   group('Automatic evaluation, fingerprint deduplication & locale switch', () {
     test(
       'automatically evaluates and transitions to loaded when eligible',

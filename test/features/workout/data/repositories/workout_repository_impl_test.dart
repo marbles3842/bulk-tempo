@@ -226,11 +226,31 @@ void main() {
       },
     );
 
-    test('stops at 15-page safety cap when all workouts are recent', () async {
+    test('KNOWN GAP: 15-page cap returns success with a partial list and no '
+        'truncation flag — intended: hitting the cap before the 12-week '
+        'cutoff is surfaced as incomplete; current: Result.success with '
+        '150 workouts (15 pages × 10) and nothing marking it truncated '
+        '(research §3 "Interrupted import", open question 6)', () async {
+      // Per-test record
+      // - Behaviour asserted: thin/failed/partial data is ineligible/missing/
+      //   "Sync error", and the known gaps are explicitly pinned.
+      // - Regression caught: an ineligible path becoming a status; error
+      //   rendering "0"; reordering error vs eligibility; a gap week shown
+      //   as 0.
+      // - Research source: research §3, §4 rows "<2 prior weeks", "Gap
+      //   week", "Zero-entry week", "Interrupted import", "Error vs 0";
+      //   open question 6.
+      // - Edge/boundary: 1 vs 2 prior weeks, window edge, stale latest week,
+      //   zero-entry week, 15-page cap, 429, failed refresh after success.
+      // - Anti-pattern avoided: happy-path-only fixtures; asserting only
+      //   that a state exists without the rendered value.
       when(
         () => mockLocalDataSource.readApiKey(userId: 'user_1'),
       ).thenAnswer((_) async => validKey);
 
+      // pageCount 25 (pages 1..20 stubbed), 10 recent workouts per page; every
+      // one is inside the 12-week window, so only the 15-page cap stops the
+      // loop.
       for (int page = 1; page <= 20; page++) {
         when(
           () => mockRemoteDataSource.fetchWorkoutsPage(
@@ -243,10 +263,11 @@ void main() {
             page: page,
             pageCount: 25,
             workouts: [
-              createWorkoutDto(
-                id: 'w_page_$page',
-                utcTime: DateTime(2026, 10, 6, 12).toUtc(),
-              ),
+              for (int i = 0; i < 10; i++)
+                createWorkoutDto(
+                  id: 'w_page_${page}_$i',
+                  utcTime: DateTime(2026, 10, 6, 12).toUtc(),
+                ),
             ],
           ),
         );
@@ -259,7 +280,17 @@ void main() {
       );
 
       expect(result.isSuccess, isTrue);
-      expect(result.dataOrNull!.length, 15);
+      // 15 pages × 10 workouts = 150; pages 16..25 are never fetched.
+      expect(result.dataOrNull!.length, equals(150));
+      for (int page = 1; page <= 15; page++) {
+        verify(
+          () => mockRemoteDataSource.fetchWorkoutsPage(
+            apiKey: validKey,
+            page: page,
+            pageSize: 10,
+          ),
+        ).called(1);
+      }
       verifyNever(
         () => mockRemoteDataSource.fetchWorkoutsPage(
           apiKey: validKey,
@@ -316,6 +347,8 @@ void main() {
           result.failureOrNull,
           const ServerFailure('Gateway timeout', statusCode: 504),
         );
+        // Page 1 succeeded, but its workout is not returned: no partial list.
+        expect(result.dataOrNull, isNull);
       },
     );
   });

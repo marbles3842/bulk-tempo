@@ -148,9 +148,12 @@ void main() {
       },
     );
 
-    testWidgets('renders all 4 ineligibility messages in English and Polish', (
-      tester,
-    ) async {
+    // Risk #4 audit: PaceAssessmentIneligibilityReason has 5 values, but
+    // `unauthenticated` reuses the insufficientWeightWeeks copy, so there are
+    // 4 distinct messages. An ineligible state must never render a pace
+    // status label.
+    testWidgets('renders the 4 distinct ineligibility messages in English and Polish '
+        'and no pace status label', (tester) async {
       final cases =
           <
             ({
@@ -220,6 +223,14 @@ void main() {
           findsOneWidget,
         );
         expect(find.text(testCase.enText), findsOneWidget);
+        expect(find.text('On target'), findsNothing);
+        expect(find.text('Too fast'), findsNothing);
+        expect(find.text('Too slow'), findsNothing);
+        expect(find.text('Stagnation'), findsNothing);
+        expect(
+          find.byKey(const Key('pace_assessment_status_badge')),
+          findsNothing,
+        );
 
         await tester.pumpApp(
           Scaffold(
