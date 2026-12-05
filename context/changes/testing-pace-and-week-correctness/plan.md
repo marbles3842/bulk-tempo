@@ -406,23 +406,23 @@ Turn what shipped into the canonical "how do I add a test for X" guidance, and r
 
 #### Automated
 
-- [x] 4.1 Thin-data tests pass
-- [x] 4.2 Known gaps are named
-- [x] 4.3 Full suite green
-- [x] 4.4 Analyzer and format clean
+- [x] 4.1 Thin-data tests pass — faac754
+- [x] 4.2 Known gaps are named — faac754
+- [x] 4.3 Full suite green — faac754
+- [x] 4.4 Analyzer and format clean — faac754
 
 #### Manual
 
-- [x] 4.5 Reviewer confirms each new widget test asserts rendered text, not only a status enum
+- [x] 4.5 Reviewer confirms each new widget test asserts rendered text, not only a status enum — faac754
 
 ### Phase 5: Cookbook and docs
 
 #### Automated
 
-- [ ] 5.1 No TBD left in the shipped sections
-- [ ] 5.2 §6.6 lists every known gap
+- [x] 5.1 No TBD left in the shipped sections
+- [x] 5.2 §6.6 lists every known gap
 
 #### Manual
 
-- [ ] 5.3 §6.1/§6.2 read as a standalone recipe
-- [ ] 5.4 PRD Open Q1 wording matches the plan rule
+- [x] 5.3 §6.1/§6.2 read as a standalone recipe
+- [x] 5.4 PRD Open Q1 wording matches the plan rule

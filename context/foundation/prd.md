@@ -113,7 +113,8 @@ Każda osoba zakłada własne konto i loguje się za pomocą adresu e-mail oraz 
 
 ## Open Questions
 
-1. **Jaki dokładnie wzór i granice rozstrzygają między statusami „prawidłowe”, „za szybko”, „za wolno” i „stagnacja”?** — Owner: użytkownik. Block: yes.
+1. **Jaki dokładnie wzór i granice rozstrzygają między statusami „prawidłowe”, „za szybko”, „za wolno” i „stagnacja”?** — Owner: użytkownik. Block: no (rozstrzygnięte).
+   - Rozstrzygnięte w `context/changes/contextual-pace-assessment/plan.md`, a reguła jest teraz przypięta testami (`testing-pace-and-week-correctness`): tempo (kg/tydz.) zaokrąglone do 2 miejsc po przecinku przed porównaniem; **stagnacja** gdy tempo ≤ 0; **za wolno** gdy 0 < tempo < min; **prawidłowe** gdy min ≤ tempo ≤ max; **za szybko** gdy tempo > max. Minimalna liczba dni pomiarowych w tygodniu pozostaje otwarta — patrz pytanie 3.
 2. **Które dokładnie dane treningowe i jaka miara postępu najlepiej reprezentują kontekst treningowy?** — Owner: użytkownik. Block: no.
 3. **Jak aplikacja zachowuje się, gdy brakuje pomiarów albo nie ma jeszcze co najmniej dwóch wcześniejszych tygodni?** — Owner: użytkownik. Block: yes.
 4. **Czy użytkownik potrzebuje samodzielnego resetowania zapomnianego hasła w pierwszej wersji?** — Owner: użytkownik. Block: no.

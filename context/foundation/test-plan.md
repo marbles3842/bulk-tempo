@@ -112,11 +112,85 @@ the relevant rollout phase ships; before that, the sub-section reads
 
 ### 6.1 Adding a calculator / pace-status edge-case test
 
-- TBD — see §3 Phase 1 for the table-driven pattern with hand-computed oracles (partial weeks, boundaries, timezone offsets).
+- **Location:** `test/features/dashboard/domain/calculators/` (status/pace),
+  `test/features/weight/domain/models/` (weekly mean),
+  `test/core/utils/` and `test/features/workout/data/models/` (ISO week /
+  timezone). Mirror the `lib/` path.
+- **Fixtures start from raw weigh-ins.** Build `WeightEntryEntity` lists with
+  `_rawEntry('2026-10-13', DateTime.utc(2026, 10, 13), 80.20)` (plus
+  `_rawSameWeight` / `_rawWeights` over literal per-week day lists, and the
+  `_defaultPriors()` / `_gapPriors()` presets), then pass them through
+  `_summariesFromRawEntries` (= `groupEntriesByIsoWeek`) into
+  `evaluateEligibility`. Do not pass a weekly average in directly; the only
+  exception is a summary grouping cannot produce (e.g. zero entries), with a
+  comment saying why.
+- **Add a table row, not a new test.** Append a `_StatusRow` to the group
+  `evaluateEligibility — hand-computed status table (risk #1)`: `name`,
+  `entries`, optional `target` / `assessedWeekIso`, and literal `mean`,
+  `pace`, `status`, `days`, `partial`. Put the decimal arithmetic in a comment
+  on the row, e.g.
+  `// (80.29 − 80.00) / 2 = 0.145 → 0.15 half-up → onTarget (min inclusive)`.
+- **Oracle rules.** Expected values are literals derived from the rule in
+  `context/changes/contextual-pace-assessment/plan.md` (pace ≤ 0 stagnant;
+  < min too slow; ≤ max on target; else too fast; mean and pace rounded
+  half-up to 2 dp before comparison). No production helper
+  (`roundToTwoDecimals`, `computeBaselineStatus`, `toIsoDateString`,
+  `startOfIsoWeekUtc`) may build an expected value; week keys are literal
+  strings. If binary float disagrees with the decimal oracle without flipping
+  the status, assert the actual pace, keep the status assertion, and name the
+  row `KNOWN GAP: binary rounding …` — never quietly rewrite the oracle.
+- **Fixed clock and target.** `refNow = DateTime.utc(2026, 10, 14, 15, 30)`
+  (Wed): current week `2026-10-12`, previous `2026-10-05`, 12-week window
+  start `2026-07-27`. Default target 0.15–0.25.
+- **Timezone pattern.** Never rely on the machine timezone. Workouts: build the
+  DTO from an explicit `Z`/offset `start_time` string and call
+  `toEntity(toLocalTime: _plus2)` / `_minus5` (fixed-offset converters, see
+  `workout_dto_test.dart`). Weights: use the local calendar date as a literal
+  `dateIso` + `DateTime.utc(y, m, d)`. Cover Sun 23:30 / Mon 00:30 under both
+  offsets and the ISO week 53 → next-year boundary, and assert both paths land
+  in the same literal Monday (`weekly_progress_calculator_test.dart`,
+  group `weight and workout ISO-week agreement near midnight (risk #3)`).
+- **Break-check.** Before committing, break the production rule (e.g. flip a
+  boundary to exclusive), confirm the new row goes red, then restore.
+- **Run:**
+  `flutter test test/features/dashboard/domain/calculators/ test/features/weight/domain/`
+  and, for timezone tests, the same files under non-UTC zones:
+  `TZ=America/New_York flutter test test/features/workout/data/models/workout_dto_test.dart test/core/utils/week_date_utils_test.dart test/features/dashboard/domain/calculators/weekly_progress_calculator_test.dart`
+  (repeat with `TZ=Asia/Kolkata`).
 
 ### 6.2 Adding a missing-data / insufficient-history test
 
-- TBD — see §3 Phase 1 for the "show incomplete, not a status" pattern.
+- **Pattern: "ineligible / missing, not a status"**, pinned at every layer the
+  user's value passes through:
+  1. **Calculator** — group `evaluateEligibility — thin data sufficiency edges
+     (risk #4)` in `pace_assessment_calculator_test.dart`, raw-entry fixtures
+     (see §6.1). Assert `PaceAssessmentIneligible` with the exact reason and
+     counts (e.g. `insufficientWeightWeeks`, recorded 2, prior 1), not just
+     "not eligible".
+  2. **View-model** — `pace_assessment_view_model_test.dart` (group `Thin and
+     failed data ordering (risk #4)`) and `dashboard_view_model_test.dart`
+     (group `DashboardViewModel thin and stale data (risk #4)`). Assert
+     ordering (an upstream error wins over ineligibility) and that a gap week
+     is `null`, never `0`.
+  3. **Widget** — assert the **rendered text**, not only the state enum, and
+     assert what must be absent. `pace_assessment_card_test.dart` checks the
+     ineligibility copy and that no "On target" / "Too fast" / "Too slow" /
+     "Stagnation" label renders; `dashboard_kpi_row_test.dart` finds text inside
+     `Key('dashboard_kpi_workouts_tile')` (`—` + "Sync error", `—` + "Not
+     connected", `0` + "This week", `...`) and checks `0` is absent on error.
+     Expected strings are literal English ARB values, not looked up from l10n.
+- **Data-source / repository failures** — assert the failure type and the
+  absence of partial data (e.g. 429 → `ServerException`, single call, no
+  retry in `workout_remote_data_source_test.dart`).
+- **`KNOWN GAP:` naming convention.** When current behaviour is wrong but
+  accepted for now, write a characterization test that asserts the current
+  behaviour, and name it
+  `KNOWN GAP: <what happens> — intended: <desired behaviour>; current: <actual> (<source>)`.
+  List it in §6.6. The follow-up change that fixes it flips the assertion.
+  Find all of them with `grep -rn "KNOWN GAP" test/`.
+- **Break-check.** Break the production path (e.g. reorder the error check,
+  render `0` on error), confirm red, restore.
+- **Run:** `flutter test test/features/dashboard/ test/features/workout/`
 
 ### 6.3 Adding an account-isolation test (app state)
 
@@ -133,6 +207,40 @@ the relevant rollout phase ships; before that, the sub-section reads
 ### 6.6 Per-rollout-phase notes
 
 (Appended by each phase's final sub-phase.)
+
+**Phase 1 — Pace and week correctness** (`testing-pace-and-week-correctness`)
+
+Known gaps pinned as characterization tests (current behaviour asserted;
+flip when fixed):
+
+| Gap | Test (file → name) | Owner |
+|-----|--------------------|-------|
+| Non-adjacent AI label replaces the baseline (guardrail is prompt-only) | `pace_assessment_ai_data_source_test.dart` → 6 rows (distance ≥ 2) `KNOWN GAP: non-adjacent AI label replaces baseline (guardrail is prompt-only) — intended: baseline <x> shown; current: AI <y> -> <y>` | follow-up change |
+| Gap-interpolated pace shown as confident | `pace_assessment_calculator_test.dart` → `KNOWN GAP: gap-interpolated pace is presented as confident — …` | follow-up change |
+| Stale workout KPI count after a failed refresh (no outdated marker) | `dashboard_view_model_test.dart` and `dashboard_kpi_row_test.dart` → `KNOWN GAP: stale KPI count after failed refresh — intended: …` | follow-up change |
+| 15-page import cap returns success with a partial list | `workout_repository_impl_test.dart` → `KNOWN GAP: 15-page cap returns success with a partial list and no truncation flag — …` | follow-up change |
+| Binary rounding drift (80.49 over a 2-week gap → 0.24, decimal 0.25; status on target either way) | `pace_assessment_calculator_test.dart` → `KNOWN GAP: binary rounding — gap-week pace 0.245 should round half-up to 0.25 but binary float yields 0.24; status onTarget either way` | accepted |
+
+Accepted behaviour pinned without the `KNOWN GAP` prefix:
+
+- **1-day assessed week** is eligible and partial — table row
+  `single weigh-in → onTarget, 1 day, partial`. Pending product decision:
+  PRD Open Question 3 (minimum days per assessed week).
+- **Weight/workout divergence after a device timezone change** — weight keeps
+  its stored local date, the re-imported workout moves week —
+  `weekly_progress_calculator_test.dart` →
+  `documents divergence after device timezone change`.
+
+Follow-ups and deferrals:
+
+- One follow-up change (not yet opened; suggested id
+  `pace-guardrail-and-data-completeness`) owns the code-side AI adjacency
+  guardrail and the truncation / stale-KPI signalling; its tests flip the
+  `KNOWN GAP` rows above (plus the gap-interpolation flag if in scope).
+- Hevy `start_time` format is not verified against the real API; fixtures use
+  explicit `Z` / offset strings only. Deferred.
+- Production seam added: `WorkoutDto.toEntity({toLocalTime})` (default
+  `toLocal()`), used only by tests.
 
 ## 7. What We Deliberately Don't Test
 
