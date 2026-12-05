@@ -1,6 +1,8 @@
 import 'package:bulk_tempo/core/utils/week_date_utils.dart';
+import 'package:bulk_tempo/features/dashboard/domain/calculators/pace_assessment_calculator.dart';
 import 'package:bulk_tempo/features/dashboard/domain/calculators/weekly_progress_calculator.dart';
 import 'package:bulk_tempo/features/dashboard/domain/models/weekly_progress_overview_entity.dart';
+import 'package:bulk_tempo/features/gain_target/domain/models/gain_target_entity.dart';
 import 'package:bulk_tempo/features/weight/domain/models/weekly_weight_summary_entity.dart';
 import 'package:bulk_tempo/features/weight/domain/models/weight_entry_entity.dart';
 import 'package:bulk_tempo/features/workout/domain/models/weekly_workout_summary_entity.dart';
@@ -47,6 +49,52 @@ WeeklyWorkoutSummaryEntity _createWorkoutSummary({
     totalVolumeKg: workoutCount * 1000.0,
   );
 }
+
+// Raw-entry fixtures for the pace-consistency group: literal dates, real
+// grouping via `groupEntriesByIsoWeek`, nothing derived through WeekDateUtils.
+final DateTime _rawFixtureUpdatedAt = DateTime.utc(2026, 10, 14, 12);
+
+WeightEntryEntity _rawEntry(String dateIso, DateTime date, double weightKg) {
+  return WeightEntryEntity(
+    dateIso: dateIso,
+    date: date,
+    weightKg: weightKg,
+    updatedAt: _rawFixtureUpdatedAt,
+  );
+}
+
+/// 7×79.80 on Mon 2026-09-21 .. Sun 2026-09-27.
+List<WeightEntryEntity> _raw0921At7980() => [
+  _rawEntry('2026-09-21', DateTime.utc(2026, 9, 21), 79.80),
+  _rawEntry('2026-09-22', DateTime.utc(2026, 9, 22), 79.80),
+  _rawEntry('2026-09-23', DateTime.utc(2026, 9, 23), 79.80),
+  _rawEntry('2026-09-24', DateTime.utc(2026, 9, 24), 79.80),
+  _rawEntry('2026-09-25', DateTime.utc(2026, 9, 25), 79.80),
+  _rawEntry('2026-09-26', DateTime.utc(2026, 9, 26), 79.80),
+  _rawEntry('2026-09-27', DateTime.utc(2026, 9, 27), 79.80),
+];
+
+/// 7×[weightKg] on Mon 2026-09-28 .. Sun 2026-10-04.
+List<WeightEntryEntity> _raw0928(double weightKg) => [
+  _rawEntry('2026-09-28', DateTime.utc(2026, 9, 28), weightKg),
+  _rawEntry('2026-09-29', DateTime.utc(2026, 9, 29), weightKg),
+  _rawEntry('2026-09-30', DateTime.utc(2026, 9, 30), weightKg),
+  _rawEntry('2026-10-01', DateTime.utc(2026, 10, 1), weightKg),
+  _rawEntry('2026-10-02', DateTime.utc(2026, 10, 2), weightKg),
+  _rawEntry('2026-10-03', DateTime.utc(2026, 10, 3), weightKg),
+  _rawEntry('2026-10-04', DateTime.utc(2026, 10, 4), weightKg),
+];
+
+/// 7×80.00 on Mon 2026-10-05 .. Sun 2026-10-11.
+List<WeightEntryEntity> _raw1005At8000() => [
+  _rawEntry('2026-10-05', DateTime.utc(2026, 10, 5), 80.00),
+  _rawEntry('2026-10-06', DateTime.utc(2026, 10, 6), 80.00),
+  _rawEntry('2026-10-07', DateTime.utc(2026, 10, 7), 80.00),
+  _rawEntry('2026-10-08', DateTime.utc(2026, 10, 8), 80.00),
+  _rawEntry('2026-10-09', DateTime.utc(2026, 10, 9), 80.00),
+  _rawEntry('2026-10-10', DateTime.utc(2026, 10, 10), 80.00),
+  _rawEntry('2026-10-11', DateTime.utc(2026, 10, 11), 80.00),
+];
 
 void main() {
   group('WeeklyProgressCalculator', () {
@@ -421,6 +469,80 @@ void main() {
       expect(slot1, equals(slot2));
       expect(slot1.hashCode, equals(slot2.hashCode));
       expect(slot1.toString(), contains('CalendarWeekProgressSlotEntity'));
+    });
+
+    group('pace consistency with PaceAssessmentCalculator (risk #1)', () {
+      // Per-test record
+      // - Behaviour asserted: the KPI pace (WeeklyProgressCalculator) and the
+      //   status pace (PaceAssessmentCalculator) both equal the same
+      //   hand-computed literal for the same raw weigh-ins.
+      // - Regression caught: the two calculators' pace formulas (gap
+      //   division, rounding order) drifting apart, so the KPI tile and the
+      //   status card disagree.
+      // - Research source: research §1; §4 audit row "Weekly-progress vs
+      //   assessment pace consistency".
+      // - Edge/boundary: a 3-day partial current week; a gap week whose pace
+      //   rounds onto the min boundary.
+      // - Anti-pattern avoided: one calculator's output fed to the other as
+      //   the oracle; fixtures that pass the weekly average in directly.
+      const defaultTarget = GainTargetEntity(
+        minWeeklyGainKg: 0.15,
+        maxWeeklyGainKg: 0.25,
+      );
+
+      void expectBothPaces(List<WeightEntryEntity> entries, double pace) {
+        final summaries = WeeklyWeightSummaryEntity.groupEntriesByIsoWeek(
+          entries,
+        );
+        final workouts = [
+          _createWorkoutSummary(weekStartIso: '2026-10-12', workoutCount: 2),
+        ];
+
+        final overview = WeeklyProgressCalculator.calculate(
+          allWeightSummaries: summaries,
+          workoutSummaries: workouts,
+          now: refNow,
+        );
+        expect(overview.currentPaceKgPerWeek, equals(pace));
+
+        final eligibility = PaceAssessmentCalculator.evaluateEligibility(
+          weightSummaries: summaries,
+          workoutSummaries: workouts,
+          isWorkoutConfigured: true,
+          gainTarget: defaultTarget,
+          localeCode: 'en',
+          now: refNow,
+        );
+        expect(eligibility, isA<PaceAssessmentEligible>());
+        expect(
+          (eligibility as PaceAssessmentEligible).input.currentPaceKgPerWeek,
+          equals(pace),
+        );
+      }
+
+      test('3-day current week → both report 0.20', () {
+        // priors 2026-09-28 = 7×79.80, 2026-10-05 = 7×80.00.
+        // (80.10 + 80.30 + 80.20) / 3 = 240.60 / 3 = 80.20;
+        // (80.20 − 80.00) / 1 = 0.20
+        expectBothPaces([
+          ..._raw0928(79.80),
+          ..._raw1005At8000(),
+          _rawEntry('2026-10-12', DateTime.utc(2026, 10, 12), 80.10),
+          _rawEntry('2026-10-13', DateTime.utc(2026, 10, 13), 80.30),
+          _rawEntry('2026-10-14', DateTime.utc(2026, 10, 14), 80.20),
+        ], 0.20);
+      });
+
+      test('gap week (no 2026-10-05) → both report 0.15', () {
+        // priors 2026-09-21 = 7×79.80, 2026-09-28 = 7×80.00, nothing on
+        // 2026-10-05 → weeksBetween = 2.
+        // (80.29 − 80.00) / 2 = 0.145 → 0.15 half-up
+        expectBothPaces([
+          ..._raw0921At7980(),
+          ..._raw0928(80.00),
+          _rawEntry('2026-10-13', DateTime.utc(2026, 10, 13), 80.29),
+        ], 0.15);
+      });
     });
   });
 }
