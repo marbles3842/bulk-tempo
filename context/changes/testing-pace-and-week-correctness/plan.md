@@ -419,10 +419,10 @@ Turn what shipped into the canonical "how do I add a test for X" guidance, and r
 
 #### Automated
 
-- [x] 5.1 No TBD left in the shipped sections
-- [x] 5.2 §6.6 lists every known gap
+- [x] 5.1 No TBD left in the shipped sections — a2c040b
+- [x] 5.2 §6.6 lists every known gap — a2c040b
 
 #### Manual
 
-- [x] 5.3 §6.1/§6.2 read as a standalone recipe
-- [x] 5.4 PRD Open Q1 wording matches the plan rule
+- [x] 5.3 §6.1/§6.2 read as a standalone recipe — a2c040b
+- [x] 5.4 PRD Open Q1 wording matches the plan rule — a2c040b

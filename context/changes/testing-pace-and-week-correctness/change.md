@@ -1,7 +1,7 @@
 ---
 change_id: testing-pace-and-week-correctness
 title: Test rollout Phase 1 — pace status and week assignment correctness
-status: implementing
+status: implemented
 created: 2026-12-05
 updated: 2026-12-05
 archived_at: null
