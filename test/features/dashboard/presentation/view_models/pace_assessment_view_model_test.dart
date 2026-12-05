@@ -757,6 +757,45 @@ void main() {
     );
 
     test(
+      'reloads unchanged weight data with showLoading enabled and verifies isRefreshing becomes false',
+      () async {
+        await seedAndLoadAll(
+          weights: createEligibleWeights(),
+          workouts: [createWorkout()],
+          gainTarget: defaultTarget,
+        );
+
+        final initialLoaded = container.read(paceAssessmentViewModelProvider);
+        expect(initialLoaded.status, equals(PaceAssessmentViewStatus.loaded));
+        expect(initialLoaded.assessment, isNotNull);
+        expect(initialLoaded.isRefreshing, isFalse);
+
+        final weightsCompleter = Completer<void>();
+        fakeWeightRepository.getCompleter = weightsCompleter;
+
+        final loadFuture = container
+            .read(weightHistoryViewModelProvider.notifier)
+            .loadEntries();
+        await pumpEventQueue();
+
+        // While weights are loading with showLoading: true, pace assessment reflects isRefreshing
+        final inProgressState = container.read(paceAssessmentViewModelProvider);
+        expect(inProgressState.status, equals(PaceAssessmentViewStatus.loaded));
+        expect(inProgressState.isRefreshing, isTrue);
+
+        weightsCompleter.complete();
+        await loadFuture;
+        await pumpEventQueue();
+
+        // When unchanged weight data finishes loading, isRefreshing must become false
+        final completedState = container.read(paceAssessmentViewModelProvider);
+        expect(completedState.status, equals(PaceAssessmentViewStatus.loaded));
+        expect(completedState.assessment, equals(initialLoaded.assessment));
+        expect(completedState.isRefreshing, isFalse);
+      },
+    );
+
+    test(
       'refresh(forceRefresh: false) does not start duplicate evaluation when evaluation for same fingerprint is in flight',
       () async {
         final completer = Completer<Result<PaceAssessmentEntity, AppFailure>>();

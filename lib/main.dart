@@ -17,12 +17,22 @@ Future<void> main() async {
 
   await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
 
-  await FirebaseAppCheck.instance.activate(
-    androidProvider: kDebugMode
-        ? AndroidProvider.debug
-        : AndroidProvider.playIntegrity,
-    appleProvider: kDebugMode ? AppleProvider.debug : AppleProvider.appAttest,
-  );
+  // App Check is only configured for Android and Apple. A failed activation
+  // must not block runApp; Gemini calls will be rejected instead.
+  if (!kIsWeb) {
+    try {
+      await FirebaseAppCheck.instance.activate(
+        androidProvider: kDebugMode
+            ? AndroidProvider.debug
+            : AndroidProvider.playIntegrity,
+        appleProvider: kDebugMode
+            ? AppleProvider.debug
+            : AppleProvider.appAttest,
+      );
+    } catch (error, stackTrace) {
+      debugPrint('FirebaseAppCheck activation failed: $error\n$stackTrace');
+    }
+  }
 
   await initializeDateFormatting(LocaleConstants.english, null);
   await initializeDateFormatting(LocaleConstants.polish, null);
