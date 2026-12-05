@@ -374,20 +374,20 @@ Turn what shipped into the canonical "how do I add a test for X" guidance, and r
 
 #### Automated
 
-- [x] 1.1 Status table and weekly-mean tests pass
-- [x] 1.2 No production helper builds an expected value in the new tests
-- [x] 1.3 Analyzer and format clean
+- [x] 1.1 Status table and weekly-mean tests pass — b48e439
+- [x] 1.2 No production helper builds an expected value in the new tests — b48e439
+- [x] 1.3 Analyzer and format clean — b48e439
 
 #### Manual
 
-- [x] 1.4 Reviewer spot-checks three table rows' arithmetic comments against the plan rule
+- [x] 1.4 Reviewer spot-checks three table rows' arithmetic comments against the plan rule — b48e439
 
 ### Phase 2: AI status override characterization (risk #1)
 
 #### Automated
 
-- [ ] 2.1 Resolver table passes
-- [ ] 2.2 Every non-adjacent row is named as a known gap
+- [x] 2.1 Resolver table passes
+- [x] 2.2 Every non-adjacent row is named as a known gap
 
 ### Phase 3: ISO-week and timezone assignment (risk #3)
 
